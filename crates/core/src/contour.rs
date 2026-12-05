@@ -58,6 +58,7 @@ impl Field<'_> {
 
 /// Signed distance (negative inside), clamped to `far`, offset outward by `offset`, stored only
 /// in blocks near the mask boundary. Elsewhere the field is +-far.
+#[allow(clippy::too_many_arguments)]
 pub fn field<'a>(
     bvh: &Bvh,
     g: &Grid,
@@ -245,15 +246,18 @@ pub fn field<'a>(
         mask = std::borrow::Cow::Owned(after);
     }
     drop(combined);
-    (Field {
-        g: *g,
-        mask,
-        nb,
-        slot,
-        pool,
-        far_in: (-far - offset) as f32,
-        far_out: (far - offset) as f32,
-    }, parts)
+    (
+        Field {
+            g: *g,
+            mask,
+            nb,
+            slot,
+            pool,
+            far_in: (-far - offset) as f32,
+            far_out: (far - offset) as f32,
+        },
+        parts,
+    )
 }
 
 /// Kuhn's six tetrahedra of a cube; corners are bit sets (x = 1, y = 2, z = 4).

@@ -345,9 +345,13 @@ pub fn clean(mask: &mut [u8], g: &Grid, min_voxels: usize) -> Clean {
     let kept = |root: usize| root == keep || (min_voxels > 0 && size[root] >= min_voxels);
     let mut parts: Vec<Part> = (0..nr)
         .filter(|&a| runs.parent[a] as usize == a && !kept(a))
-        .map(|a| Part { voxels: size[a], lo: lo[a], hi: hi[a] })
+        .map(|a| Part {
+            voxels: size[a],
+            lo: lo[a],
+            hi: hi[a],
+        })
         .collect();
-    parts.sort_by(|a, b| b.voxels.cmp(&a.voxels));
+    parts.sort_by_key(|a| std::cmp::Reverse(a.voxels));
     let mut dropped = 0;
     for r in 0..runs.start.len() - 1 {
         for a in runs.start[r]..runs.start[r + 1] {
@@ -386,7 +390,12 @@ pub fn clean(mask: &mut [u8], g: &Grid, min_voxels: usize) -> Clean {
             }
         }
     }
-    Clean { dropped, filled, comps, parts }
+    Clean {
+        dropped,
+        filled,
+        comps,
+        parts,
+    }
 }
 
 /// Why the GPU pass stopped.

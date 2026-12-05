@@ -44,13 +44,31 @@ pub struct Tool {
 impl Tool {
     /// Keep the side of the plane through `point` that `normal` points to.
     pub fn keep_side(point: V3, normal: V3) -> Tool {
-        Tool { shape: Shape::HalfSpace { point, normal }, op: Op::Intersect }
+        Tool {
+            shape: Shape::HalfSpace { point, normal },
+            op: Op::Intersect,
+        }
     }
     /// An axis-aligned box from two corners.
     pub fn aabb(a: V3, b: V3, op: Op) -> Tool {
-        let center = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0, (a[2] + b[2]) / 2.0];
-        let half = [(a[0] - b[0]).abs() / 2.0, (a[1] - b[1]).abs() / 2.0, (a[2] - b[2]).abs() / 2.0];
-        Tool { shape: Shape::Box { center, half, axes: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]] }, op }
+        let center = [
+            (a[0] + b[0]) / 2.0,
+            (a[1] + b[1]) / 2.0,
+            (a[2] + b[2]) / 2.0,
+        ];
+        let half = [
+            (a[0] - b[0]).abs() / 2.0,
+            (a[1] - b[1]).abs() / 2.0,
+            (a[2] - b[2]).abs() / 2.0,
+        ];
+        Tool {
+            shape: Shape::Box {
+                center,
+                half,
+                axes: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            },
+            op,
+        }
     }
 
     /// A description of what is wrong with the tool, if anything.
@@ -58,15 +76,21 @@ impl Tool {
         let finite = |v: &V3| v.iter().all(|x| x.is_finite());
         match &self.shape {
             Shape::Mesh(m) if m.f.is_empty() => Some("a tool mesh has no triangles".into()),
-            Shape::Mesh(m) if !m.v.iter().all(finite) => Some("a tool mesh has a coordinate that is not a number".into()),
-            Shape::HalfSpace { point, normal } if !finite(point) || !finite(normal) || norm(*normal) < 1e-12 => {
+            Shape::Mesh(m) if !m.v.iter().all(finite) => {
+                Some("a tool mesh has a coordinate that is not a number".into())
+            }
+            Shape::HalfSpace { point, normal }
+                if !finite(point) || !finite(normal) || norm(*normal) < 1e-12 =>
+            {
                 Some("a plane needs a point and a non-zero normal".into())
             }
             Shape::Box { center, half, axes } => {
                 if !finite(center) || !half.iter().all(|x| x.is_finite() && *x > 0.0) {
-                    return Some("a box needs a centre and a size greater than 0 on every axis".into());
+                    return Some(
+                        "a box needs a centre and a size greater than 0 on every axis".into(),
+                    );
                 }
-                let u = axes.map(|a| norm(a));
+                let u = axes.map(norm);
                 if u.iter().any(|&l| (l - 1.0).abs() > 1e-6)
                     || dot(axes[0], axes[1]).abs() > 1e-6
                     || dot(axes[1], axes[2]).abs() > 1e-6
@@ -88,8 +112,15 @@ impl Tool {
                 m.scale(s);
                 Shape::Mesh(m)
             }
-            Shape::HalfSpace { point, normal } => Shape::HalfSpace { point: point.map(|x| x * s), normal: *normal },
-            Shape::Box { center, half, axes } => Shape::Box { center: center.map(|x| x * s), half: half.map(|x| x * s), axes: *axes },
+            Shape::HalfSpace { point, normal } => Shape::HalfSpace {
+                point: point.map(|x| x * s),
+                normal: *normal,
+            },
+            Shape::Box { center, half, axes } => Shape::Box {
+                center: center.map(|x| x * s),
+                half: half.map(|x| x * s),
+                axes: *axes,
+            },
         };
         Tool { shape, op: self.op }
     }
@@ -99,9 +130,10 @@ impl Tool {
         let along = |d: &V3| (d[k].abs() / norm(*d).max(1e-300)) > 1.0 - 1e-9;
         match &self.shape {
             Shape::HalfSpace { point, normal } if along(normal) => vec![point[k]],
-            Shape::Box { center, half, axes } => {
-                (0..3).filter(|&a| along(&axes[a])).flat_map(|a| [center[k] - half[a], center[k] + half[a]]).collect()
-            }
+            Shape::Box { center, half, axes } => (0..3)
+                .filter(|&a| along(&axes[a]))
+                .flat_map(|a| [center[k] - half[a], center[k] + half[a]])
+                .collect(),
             _ => Vec::new(),
         }
     }
@@ -112,8 +144,12 @@ impl Tool {
             Shape::Mesh(m) => Some(m.bounds()),
             Shape::HalfSpace { .. } => None,
             Shape::Box { center, half, axes } => {
-                let r: V3 = std::array::from_fn(|k| (0..3).map(|a| half[a] * axes[a][k].abs()).sum());
-                Some((std::array::from_fn(|k| center[k] - r[k]), std::array::from_fn(|k| center[k] + r[k])))
+                let r: V3 =
+                    std::array::from_fn(|k| (0..3).map(|a| half[a] * axes[a][k].abs()).sum());
+                Some((
+                    std::array::from_fn(|k| center[k] - r[k]),
+                    std::array::from_fn(|k| center[k] + r[k]),
+                ))
             }
         }
     }
@@ -133,7 +169,12 @@ enum Kind {
 
 impl Ready {
     /// Build the tools' masks on `g`. Fails only when cancelled.
-    pub fn new(tools: &[Tool], g: &Grid, iso: f64, cancelled: &dyn Fn() -> bool) -> Result<Vec<Ready>, ()> {
+    pub fn new(
+        tools: &[Tool],
+        g: &Grid,
+        iso: f64,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Vec<Ready>, ()> {
         let mut out = Vec::with_capacity(tools.len());
         for t in tools {
             if cancelled() {
@@ -149,9 +190,16 @@ impl Ready {
                 }
                 Shape::HalfSpace { point, normal } => {
                     let l = norm(*normal);
-                    Kind::Plane { point: *point, normal: normal.map(|x| x / l) }
+                    Kind::Plane {
+                        point: *point,
+                        normal: normal.map(|x| x / l),
+                    }
                 }
-                Shape::Box { center, half, axes } => Kind::Box { center: *center, half: *half, axes: *axes },
+                Shape::Box { center, half, axes } => Kind::Box {
+                    center: *center,
+                    half: *half,
+                    axes: *axes,
+                },
             };
             out.push(Ready { op: t.op, kind });
         }
@@ -259,7 +307,6 @@ pub fn combine_inside(op: Op, a: bool, b: bool) -> bool {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -267,14 +314,39 @@ mod tests {
 
     /// A closed axis-aligned box from `a` to `b`.
     fn cube(a: V3, b: V3) -> Mesh {
-        let c = |i: usize| [if i & 1 == 0 { a[0] } else { b[0] }, if i & 2 == 0 { a[1] } else { b[1] }, if i & 4 == 0 { a[2] } else { b[2] }];
-        let quads = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
-        Mesh::from_soup(quads.iter().flat_map(|q| [[c(q[0]), c(q[1]), c(q[2])], [c(q[0]), c(q[2]), c(q[3])]]))
+        let c = |i: usize| {
+            [
+                if i & 1 == 0 { a[0] } else { b[0] },
+                if i & 2 == 0 { a[1] } else { b[1] },
+                if i & 4 == 0 { a[2] } else { b[2] },
+            ]
+        };
+        let quads = [
+            [0, 2, 3, 1],
+            [4, 5, 7, 6],
+            [0, 1, 5, 4],
+            [2, 6, 7, 3],
+            [0, 4, 6, 2],
+            [1, 3, 7, 5],
+        ];
+        Mesh::from_soup(
+            quads
+                .iter()
+                .flat_map(|q| [[c(q[0]), c(q[1]), c(q[2])], [c(q[0]), c(q[2]), c(q[3])]]),
+        )
     }
 
     fn run(tools: &[Tool], min_part: f64) -> crate::Report {
-        let p = Params { voxel: 0.25, gpu: false, fair_tau: 0.0, min_part_mm3: min_part, ..Params::default() };
-        solidify_with(&cube([0.0; 3], [10.0; 3]), tools, &p, &NoMonitor).unwrap().1
+        let p = Params {
+            voxel: 0.25,
+            gpu: false,
+            fair_tau: 0.0,
+            min_part_mm3: min_part,
+            ..Params::default()
+        };
+        solidify_with(&cube([0.0; 3], [10.0; 3]), tools, &p, &NoMonitor)
+            .unwrap()
+            .1
     }
 
     #[test]
@@ -287,22 +359,46 @@ mod tests {
 
     #[test]
     fn a_box_is_removed_and_a_mesh_added() {
-        let r = run(&[Tool::aabb([5.0, 5.0, 5.0], [20.0, 20.0, 20.0], Op::Subtract)], 0.0);
-        assert!(r.ok && (r.volume_mm3 - 875.0).abs() < 9.0, "{}", r.volume_mm3);
-        let add = Tool { shape: Shape::Mesh(cube([8.0, 0.0, 0.0], [14.0, 2.0, 2.0])), op: Op::Union };
+        let r = run(
+            &[Tool::aabb(
+                [5.0, 5.0, 5.0],
+                [20.0, 20.0, 20.0],
+                Op::Subtract,
+            )],
+            0.0,
+        );
+        assert!(
+            r.ok && (r.volume_mm3 - 875.0).abs() < 9.0,
+            "{}",
+            r.volume_mm3
+        );
+        let add = Tool {
+            shape: Shape::Mesh(cube([8.0, 0.0, 0.0], [14.0, 2.0, 2.0])),
+            op: Op::Union,
+        };
         let r = run(&[add], 0.0);
-        assert!(r.ok && (r.size_mm[0] - 14.0).abs() < 0.05 && (r.volume_mm3 - 1016.0).abs() < 10.0, "{r:?}");
+        assert!(
+            r.ok && (r.size_mm[0] - 14.0).abs() < 0.05 && (r.volume_mm3 - 1016.0).abs() < 10.0,
+            "{r:?}"
+        );
     }
 
     #[test]
     fn a_part_cut_free_is_dropped_or_kept() {
         // A slab through the middle leaves two halves of 400 mm³.
         let slab = Tool::aabb([-1.0, -1.0, 4.0], [11.0, 11.0, 6.0], Op::Subtract);
-        let r = run(&[slab.clone()], 0.0);
+        let r = run(std::slice::from_ref(&slab), 0.0);
         assert!(r.ok && (r.volume_mm3 - 400.0).abs() < 5.0, "{r:?}");
         // Counted in grid nodes, so a little under the half's volume.
-        assert!((r.dropped_parts[0].volume_mm3 - 400.0).abs() < 30.0, "{:?}", r.dropped_parts);
+        assert!(
+            (r.dropped_parts[0].volume_mm3 - 400.0).abs() < 30.0,
+            "{:?}",
+            r.dropped_parts
+        );
         let r = run(&[slab], 100.0);
-        assert!(r.watertight && r.bodies == 2 && (r.volume_mm3 - 800.0).abs() < 9.0, "{r:?}");
+        assert!(
+            r.watertight && r.bodies == 2 && (r.volume_mm3 - 800.0).abs() < 9.0,
+            "{r:?}"
+        );
     }
 }

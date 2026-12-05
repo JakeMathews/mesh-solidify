@@ -333,30 +333,72 @@ fn main() -> ExitCode {
         min_part_mm3: a.min_part,
     };
     let mut tools = Vec::new();
-    for (files, op) in [(&a.add, Op::Union), (&a.subtract, Op::Subtract), (&a.intersect, Op::Intersect)] {
+    for (files, op) in [
+        (&a.add, Op::Union),
+        (&a.subtract, Op::Subtract),
+        (&a.intersect, Op::Intersect),
+    ] {
         for f in files {
             let data = match std::fs::read(f) {
                 Ok(d) => d,
-                Err(e) => return fail(a.json, 2, "invalid_argument", &format!("{}: {e}", f.display()), &start),
+                Err(e) => {
+                    return fail(
+                        a.json,
+                        2,
+                        "invalid_argument",
+                        &format!("{}: {e}", f.display()),
+                        &start,
+                    )
+                }
             };
             match io::read(&f.to_string_lossy(), &data) {
-                Ok(m) => tools.push(Tool { shape: Shape::Mesh(m), op }),
-                Err(e) => return fail(a.json, 2, "invalid_argument", &format!("{}: {e}", f.display()), &start),
+                Ok(m) => tools.push(Tool {
+                    shape: Shape::Mesh(m),
+                    op,
+                }),
+                Err(e) => {
+                    return fail(
+                        a.json,
+                        2,
+                        "invalid_argument",
+                        &format!("{}: {e}", f.display()),
+                        &start,
+                    )
+                }
             }
         }
     }
     let nums = |s: &str, n: usize| -> Option<Vec<f64>> {
-        let v: Vec<f64> = s.split(',').map(|x| x.trim().parse().ok()).collect::<Option<_>>()?;
+        let v: Vec<f64> = s
+            .split(',')
+            .map(|x| x.trim().parse().ok())
+            .collect::<Option<_>>()?;
         (v.len() == n).then_some(v)
     };
     for (list, op) in [(&a.remove_box, Op::Subtract), (&a.keep_box, Op::Intersect)] {
         for b in list {
-            let Some(v) = nums(b, 6) else { return fail(a.json, 2, "invalid_argument", &format!("a box is six numbers x0,y0,z0,x1,y1,z1 (not {b:?})"), &start) };
+            let Some(v) = nums(b, 6) else {
+                return fail(
+                    a.json,
+                    2,
+                    "invalid_argument",
+                    &format!("a box is six numbers x0,y0,z0,x1,y1,z1 (not {b:?})"),
+                    &start,
+                );
+            };
             tools.push(Tool::aabb([v[0], v[1], v[2]], [v[3], v[4], v[5]], op));
         }
     }
     for c in &a.keep_side {
-        let Some(v) = nums(c, 6) else { return fail(a.json, 2, "invalid_argument", &format!("a plane is six numbers x,y,z,nx,ny,nz (not {c:?})"), &start) };
+        let Some(v) = nums(c, 6) else {
+            return fail(
+                a.json,
+                2,
+                "invalid_argument",
+                &format!("a plane is six numbers x,y,z,nx,ny,nz (not {c:?})"),
+                &start,
+            );
+        };
         tools.push(Tool::keep_side([v[0], v[1], v[2]], [v[3], v[4], v[5]]));
     }
     log.line(&format!("read {name}: {} triangles", mesh.f.len()));
@@ -365,16 +407,31 @@ fn main() -> ExitCode {
         let mut steps = Vec::new();
         for c in &a.keep_side {
             let v = nums(c, 6).unwrap();
-            steps.push(Step { region: Region::Plane { point: [v[0], v[1], v[2]], normal: [v[3], v[4], v[5]] }, keep: true });
+            steps.push(Step {
+                region: Region::Plane {
+                    point: [v[0], v[1], v[2]],
+                    normal: [v[3], v[4], v[5]],
+                },
+                keep: true,
+            });
         }
         for (list, keep) in [(&a.keep_box, true), (&a.remove_box, false)] {
             for b in list {
                 let v = nums(b, 6).unwrap();
-                steps.push(Step { region: Region::aabb([v[0], v[1], v[2]], [v[3], v[4], v[5]]), keep });
+                steps.push(Step {
+                    region: Region::aabb([v[0], v[1], v[2]], [v[3], v[4], v[5]]),
+                    keep,
+                });
             }
         }
         if steps.is_empty() {
-            return fail(a.json, 2, "invalid_argument", "--cut-only needs --keep-side, --keep-box or --remove-box", &start);
+            return fail(
+                a.json,
+                2,
+                "invalid_argument",
+                "--cut-only needs --keep-side, --keep-box or --remove-box",
+                &start,
+            );
         }
         mesh.scale(a.scale);
         let (out, report) = match cut(&mesh, &steps, !a.no_cap) {
@@ -385,14 +442,24 @@ fn main() -> ExitCode {
             return fail(a.json, 1, "write_failed", &e, &start);
         }
         let i = inspect(&out);
-        log.line(&format!("cut: {} triangles, {} split, {} caps, {} open loops; watertight={}", out.f.len(), report.triangles_split, report.caps, report.open_loops, i.watertight));
+        log.line(&format!(
+            "cut: {} triangles, {} split, {} caps, {} open loops; watertight={}",
+            out.f.len(),
+            report.triangles_split,
+            report.caps,
+            report.open_loops,
+            i.watertight
+        ));
         let mut v = serde_json::to_value(&report).unwrap();
         let o = v.as_object_mut().unwrap();
         o.insert("ok".into(), json!(true));
         o.insert("mode".into(), json!("cut"));
         o.insert("triangles".into(), json!(out.f.len()));
         o.insert("watertight".into(), json!(i.watertight));
-        o.insert("output".into(), json!(std::fs::canonicalize(&dst).unwrap_or(dst).to_string_lossy()));
+        o.insert(
+            "output".into(),
+            json!(std::fs::canonicalize(&dst).unwrap_or(dst).to_string_lossy()),
+        );
         o.insert("seconds".into(), json!(round1(&start)));
         o.insert("version".into(), json!(mesh_solidify::VERSION));
         emit(a.json, &v);

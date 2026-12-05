@@ -4,10 +4,10 @@ use serde::Serialize;
 
 use crate::bvh::Bvh;
 use crate::check::{verify, Verification};
+use crate::edit::{self, Op, Tool};
 use crate::fair::Adjacency;
 use crate::grid::{self, Grid};
 use crate::mesh::{sub, Mesh, V3};
-use crate::edit::{self, Op, Tool};
 use crate::{contour, decimate, fair, par};
 
 /// Tuning knobs. Lengths are in output millimetres (after `scale`).
@@ -269,7 +269,9 @@ pub fn solidify_with(
         }
     }
     if (0..3).any(|k| hi[k] <= lo[k]) {
-        return Err(Error::Failed("nothing is left: the regions kept miss the mesh".into()));
+        return Err(Error::Failed(
+            "nothing is left: the regions kept miss the mesh".into(),
+        ));
     }
     let size = sub(hi, lo);
     let h = if p.voxel > 0.0 {
@@ -394,13 +396,21 @@ pub fn solidify_with(
         100.0 * evals as f64 / voxels as f64
     ));
 
-    let min_voxels = if p.min_part_mm3 > 0.0 { ((p.min_part_mm3 / (h * h * h)).ceil() as usize).max(1) } else { 0 };
+    let min_voxels = if p.min_part_mm3 > 0.0 {
+        ((p.min_part_mm3 / (h * h * h)).ceil() as usize).max(1)
+    } else {
+        0
+    };
     let first = grid::clean(&mut mask, &g, min_voxels);
     let (mut dropped, filled, comps) = (first.dropped, first.filled, first.comps);
     let mut parts = first.parts;
     mon.log(&format!(
         "{comps} solid components; kept {}, dropped {dropped} voxels, filled {filled} void voxels",
-        if min_voxels > 0 { "those of at least min_part_mm3" } else { "the largest" }
+        if min_voxels > 0 {
+            "those of at least min_part_mm3"
+        } else {
+            "the largest"
+        }
     ));
     if mask.iter().all(|&x| x == 0) {
         return Err(Error::Failed(
@@ -411,7 +421,8 @@ pub fn solidify_with(
         return Err(Error::Cancelled);
     }
 
-    let ready = edit::Ready::new(&tools, &g, p.iso, &|| mon.cancelled()).map_err(|_| Error::Cancelled)?;
+    let ready =
+        edit::Ready::new(&tools, &g, p.iso, &|| mon.cancelled()).map_err(|_| Error::Cancelled)?;
     if !tools.is_empty() {
         mon.log(&format!("{} edit tools applied", tools.len()));
     }
@@ -435,7 +446,7 @@ pub fn solidify_with(
         dropped += last.dropped;
         parts.extend(last.parts);
     }
-    parts.sort_by(|a, b| b.voxels.cmp(&a.voxels));
+    parts.sort_by_key(|a| std::cmp::Reverse(a.voxels));
     let dropped_parts: Vec<DroppedPart> = parts
         .iter()
         .take(20)
@@ -465,7 +476,8 @@ pub fn solidify_with(
         // A vertex on a tool's surface was cut there, not invented over a hole.
         let near_tool = p.fair_tau * h;
         let farv: Vec<bool> = par::map(out.v.len(), |i| {
-            bvh.dist2(out.v[i], thr * thr) >= thr * thr && !ready.iter().any(|t| t.near(out.v[i], near_tool))
+            bvh.dist2(out.v[i], thr * thr) >= thr * thr
+                && !ready.iter().any(|t| t.near(out.v[i], near_tool))
         });
         let adj = Adjacency::new(&out);
         faired = fair::fair(
@@ -493,7 +505,9 @@ pub fn solidify_with(
     bar(1.0);
     if !ready.is_empty() {
         let eps = 0.05 * h;
-        let snapped: Vec<V3> = par::map(out.v.len(), |i| ready.iter().fold(out.v[i], |p, t| t.snap(p, eps)));
+        let snapped: Vec<V3> = par::map(out.v.len(), |i| {
+            ready.iter().fold(out.v[i], |p, t| t.snap(p, eps))
+        });
         out.v = snapped;
     }
     let v: Verification = verify(&out);
